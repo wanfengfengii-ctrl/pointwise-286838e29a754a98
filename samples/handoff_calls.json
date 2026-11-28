@@ -1,0 +1,59 @@
+{
+  "prepare": [
+    ["activate",{"line_id":"museum","proof_id":"old","operation_id":"opening"},200,{"state":"active","version":"version:old"}],
+    ["open_call",{"call_id":"legacy","line_id":"museum"},200,{"call_id":"legacy","closed_tick":null}],
+    ["digit",{"call_id":"legacy","operation_id":"first","digit":"2","tick":1},200,{"state":"waiting"}],
+    ["digit",{"call_id":"legacy","operation_id":"second","digit":"3","tick":2},200,{"state":"played"}],
+    ["close_call",{"call_id":"legacy"},200,{"call_id":"legacy","playback_count":1}],
+    ["history_query",{"call_id":"legacy"},200,{"state":"closed","receipt":{"call_id":"legacy","playback_count":1},"playback":[{"sequence":1,"call_id":"legacy","version":"version:old","recording_version":"rec:B","digits":"23","tick":2}]}],
+    ["open_call",{"call_id":"B","line_id":"museum"},200,{"call_id":"B","closed_tick":null}],
+    ["digit",{"call_id":"B","operation_id":"b-first","digit":"2","tick":3},200,{"state":"waiting"}],
+    ["digit",{"call_id":"B","operation_id":"b-second","digit":"3","tick":4},200,{"state":"played","playback":{"sequence":1,"call_id":"B","version":"version:old","recording_version":"rec:B","digits":"23","tick":4,"selection_id":1}}],
+    ["open_call",{"call_id":"A","line_id":"museum"},200,{"call_id":"A","closed_tick":null}],
+    ["digit",{"call_id":"A","operation_id":"a-first","digit":"2","tick":10},200,{"state":"waiting","selection":{"call_id":"A","selection_id":1,"deadline":12}}],
+    ["clock",{"tick":11},200,{"tick":11,"settled":[]}],
+    ["activate",{"line_id":"museum","proof_id":"new","operation_id":"change"},200,{"state":"active","version":"version:new"}]
+  ],
+  "without_handoff": [
+    ["selection",{"call_id":"A","selection_id":1},200,{"state":"waiting","selection":{"deadline":12}}],
+    ["close_call",{"call_id":"A"},200,{"call_id":"A","playback_count":0}],
+    ["digit",{"call_id":"B","operation_id":"b-third","digit":"3"},200,{"state":"unselected","playback":null}],
+    ["clock",{"tick":12},200,{"tick":12,"settled":[]}],
+    ["close_call",{"call_id":"B"},200,{"call_id":"B","playback_count":1}],
+    ["selection",{"call_id":"A","selection_id":1},200,{"state":"closed","playback":null}],
+    ["history_query",{"call_id":"A"},200,{"state":"closed","receipt":{"call_id":"A","playback_count":0},"playback":[]}],
+    ["history_query",{"call_id":"B"},200,{"state":"closed","receipt":{"call_id":"B","playback_count":1},"playback":[{"sequence":1,"call_id":"B","version":"version:old","recording_version":"rec:B","digits":"23","tick":4,"selection_id":1}]}]
+  ],
+  "handoff": ["handoff_selection",{"handoff_id":"H1","from_call_id":"A","selection_id":1,"to_call_id":"B"},200,{"handoff_id":"H1","from_call_id":"A","selection_id":1,"to_call_id":"B","tick":11,"state":"handed_off","result":null}],
+  "close_source": [
+    ["digit",{"call_id":"A","operation_id":"a-first","digit":"2"},200,{"state":"waiting","selection":{"call_id":"A","selection_id":1,"version":"version:old","digits":"2","deadline":12}}],
+    ["close_call",{"call_id":"A"},200,{"call_id":"A","playback_count":0}],
+    ["history_query",{"call_id":"A"},200,{"state":"closed","receipt":{"call_id":"A","playback_count":0},"playback":[],"handoffs":[{"handoff_id":"H1","from_call_id":"A","selection_id":1,"to_call_id":"B","tick":11}]}]
+  ],
+  "continue_on_target": [
+    ["handoff_selection",{"handoff_id":"H1","from_call_id":"A","selection_id":1,"to_call_id":"legacy"},422,{"error":"invalid_request"}],
+    ["digit",{"call_id":"B","operation_id":"b-third","digit":"3"},200,{"state":"played","selection":{"call_id":"A","selection_id":1,"digits":"23"},"playback":{"sequence":2,"call_id":"B","version":"version:old","recording_version":"rec:B","digits":"23","tick":11,"handoff_id":"H1","origin_call_id":"A","origin_selection_id":1}}],
+    ["digit",{"call_id":"B","operation_id":"b-third","digit":"3"},200,{"state":"played","selection":{"call_id":"A","selection_id":1},"playback":{"sequence":2,"call_id":"B","version":"version:old","recording_version":"rec:B","digits":"23","tick":11,"handoff_id":"H1","origin_call_id":"A","origin_selection_id":1}}],
+    ["clock",{"tick":12},200,{"tick":12,"settled":[]}],
+    ["close_call",{"call_id":"B"},200,{"call_id":"B","playback_count":2}],
+    ["history_query",{"call_id":"B"},200,{"state":"closed","receipt":{"call_id":"B","playback_count":2},"playback":[{"sequence":1,"call_id":"B","version":"version:old","recording_version":"rec:B","digits":"23","tick":4,"selection_id":1},{"sequence":2,"call_id":"B","version":"version:old","recording_version":"rec:B","digits":"23","tick":11,"handoff_id":"H1","origin_call_id":"A","origin_selection_id":1}],"handoffs":[{"handoff_id":"H1","from_call_id":"A","selection_id":1,"to_call_id":"B","tick":11}]}]
+  ],
+  "deadline_cases": [
+    ["open_call",{"call_id":"D","line_id":"museum"},200,{"call_id":"D","closed_tick":null}],
+    ["open_call",{"call_id":"E","line_id":"museum"},200,{"call_id":"E","closed_tick":null}],
+    ["digit",{"call_id":"D","operation_id":"prime","digit":"2","tick":20},200,{"state":"waiting"}],
+    ["digit",{"call_id":"E","operation_id":"prime","digit":"2"},200,{"state":"waiting"}],
+    ["handoff_selection",{"handoff_id":"busy","from_call_id":"D","selection_id":1,"to_call_id":"E"},422,{"error":"invalid_request"}],
+    ["selection",{"call_id":"D","selection_id":1},200,{"state":"waiting","playback":null}],
+    ["digit",{"call_id":"E","operation_id":"finish","digit":"4"},200,{"state":"played","playback":{"call_id":"E","recording_version":"rec:D","sequence":1}}],
+    ["handoff_selection",{"handoff_id":"H2","from_call_id":"D","selection_id":1,"to_call_id":"E"},200,{"state":"handed_off","tick":20}],
+    ["clock",{"tick":22},200,{"settled":[{"state":"played","selection":{"call_id":"D","selection_id":1},"playback":{"call_id":"E","recording_version":"rec:C","tick":22,"sequence":2}}]}],
+    ["playback",{"call_id":"D"},200,{"playback":[]}],
+    ["open_call",{"call_id":"G","line_id":"museum"},200,{"call_id":"G","closed_tick":null}],
+    ["open_call",{"call_id":"F","line_id":"museum"},200,{"call_id":"F","closed_tick":null}],
+    ["digit",{"call_id":"G","operation_id":"prime","digit":"2","tick":30},200,{"state":"waiting"}],
+    ["clock",{"tick":32},200,{"settled":[{"state":"played","playback":{"call_id":"G","recording_version":"rec:C","tick":32}}]}],
+    ["handoff_selection",{"handoff_id":"late","from_call_id":"G","selection_id":1,"to_call_id":"F"},200,{"state":"settled","tick":32,"result":{"state":"played","selection":{"call_id":"G","selection_id":1},"playback":{"call_id":"G","tick":32}}}],
+    ["playback",{"call_id":"F"},200,{"playback":[]}]
+  ]
+}
