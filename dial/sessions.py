@@ -2,7 +2,9 @@ from dataclasses import asdict, dataclass
 from sqlite3 import Connection, Row
 
 from dial.activation import has_line, read_current_version, read_installed_version
-from dial.playout import read_playback, record_playback
+from dial.playout import (
+    next_local_number, playback_dict, read_origin_playback, record_playback,
+)
 from dial.selection import (
     Selection, SelectionOutcome, continue_selection, expire_selection, start_selection,
 )
@@ -29,12 +31,20 @@ def initialize_sessions(db: Connection) -> None:
             call_id TEXT NOT NULL REFERENCES calls, selection_id INTEGER NOT NULL,
             version TEXT NOT NULL REFERENCES installed_versions, digits TEXT NOT NULL,
             first_tick INTEGER NOT NULL, deadline INTEGER, state TEXT NOT NULL,
-            resolved_tick INTEGER, PRIMARY KEY (call_id, selection_id)
+            resolved_tick INTEGER, holder_call_id TEXT, handoff_id TEXT,
+            PRIMARY KEY (call_id, selection_id)
         )
     ''')
+    columns = {item[1] for item in db.execute('PRAGMA table_info(selections)')}
+    if 'holder_call_id' not in columns:
+        db.execute('ALTER TABLE selections ADD COLUMN holder_call_id TEXT')
+    if 'handoff_id' not in columns:
+        db.execute('ALTER TABLE selections ADD COLUMN handoff_id TEXT')
+    db.execute('UPDATE selections SET holder_call_id = call_id WHERE holder_call_id IS NULL')
+    db.execute('DROP INDEX IF EXISTS one_waiting_selection')
     db.execute('''
         CREATE UNIQUE INDEX IF NOT EXISTS one_waiting_selection
-        ON selections (call_id) WHERE state = 'waiting'
+        ON selections (holder_call_id) WHERE state = 'waiting'
     ''')
     db.execute('''
         CREATE INDEX IF NOT EXISTS due_selections
@@ -68,40 +78,61 @@ def _selection(row: Row) -> Selection:
     )
 
 
-def read_selection_result(db: Connection, call_id: str, selection_id: int) -> dict:
+def read_selection_row(db: Connection, call_id: str, selection_id: int) -> Row:
     row = db.execute('SELECT * FROM selections WHERE call_id = ? AND selection_id = ?', (
         call_id, selection_id,
     )).fetchone()
     if row is None:
         raise KeyError(f'unknown selection {selection_id} in call {call_id}')
-    playback = read_playback(db, call_id, selection_id)
+    return row
+
+
+def read_selection_result(db: Connection, call_id: str, selection_id: int) -> dict:
+    row = read_selection_row(db, call_id, selection_id)
+    playback = read_origin_playback(db, call_id, selection_id)
     return {
         'state': row['state'],
         'selection': asdict(_selection(row)),
         'resolved_tick': row['resolved_tick'],
-        'playback': asdict(playback) if playback is not None else None,
+        'playback': playback_dict(playback) if playback is not None else None,
     }
 
 
 def _save_outcome(db: Connection, outcome: SelectionOutcome) -> dict:
     selection = outcome.selection
+    existing = db.execute('''
+        SELECT holder_call_id, handoff_id FROM selections
+        WHERE call_id = ? AND selection_id = ?
+    ''', (selection.call_id, selection.selection_id)).fetchone()
+    holder = selection.call_id
+    handoff = None
+    if existing is not None:
+        holder = existing['holder_call_id'] or selection.call_id
+        handoff = existing['handoff_id']
     db.execute('''
         INSERT INTO selections VALUES (
-            :call_id, :selection_id, :version, :digits, :first_tick, :deadline, :state, :resolved_tick
+            :call_id, :selection_id, :version, :digits, :first_tick, :deadline, :state,
+            :resolved_tick, :holder_call_id, :handoff_id
         ) ON CONFLICT (call_id, selection_id) DO UPDATE SET
-            digits = excluded.digits, state = excluded.state, resolved_tick = excluded.resolved_tick
-    ''', {**asdict(selection), 'state': outcome.state, 'resolved_tick': outcome.resolved_tick})
+            digits = excluded.digits, state = excluded.state,
+            resolved_tick = excluded.resolved_tick,
+            holder_call_id = excluded.holder_call_id, handoff_id = excluded.handoff_id
+    ''', {
+        **asdict(selection), 'state': outcome.state, 'resolved_tick': outcome.resolved_tick,
+        'holder_call_id': holder, 'handoff_id': handoff,
+    })
     if outcome.recording_version is not None:
         record_playback(
-            db, selection.call_id, selection.selection_id, selection.version,
+            db, holder, selection.call_id, selection.selection_id, selection.version,
             outcome.recording_version, selection.digits, outcome.resolved_tick,
+            handoff_id=handoff,
         )
     return read_selection_result(db, selection.call_id, selection.selection_id)
 
 
 def apply_digit(db: Connection, call: CallSession, digit: str, tick: int) -> dict:
     waiting = db.execute('''
-        SELECT * FROM selections WHERE call_id = ? AND state = 'waiting'
+        SELECT * FROM selections WHERE holder_call_id = ? AND state = 'waiting'
     ''', (call.call_id,)).fetchone()
     if waiting is not None:
         selection = _selection(waiting)
@@ -111,9 +142,7 @@ def apply_digit(db: Connection, call: CallSession, digit: str, tick: int) -> dic
         version = read_current_version(db, call.line_id)
         if version is None:
             return {'state': 'pending', 'selection': None, 'resolved_tick': None, 'playback': None}
-        selection_id = db.execute('''
-            SELECT COALESCE(MAX(selection_id), 0) + 1 FROM selections WHERE call_id = ?
-        ''', (call.call_id,)).fetchone()[0]
+        selection_id = next_local_number(db, call.call_id)
         outcome = start_selection(
             call.call_id, selection_id, version.version, digit, tick, PrefixIndex(version.mapping),
         )
@@ -144,6 +173,6 @@ def seal_call(db: Connection, call_id: str, tick: int) -> CallSession:
     db.execute('UPDATE calls SET closed_tick = ? WHERE call_id = ?', (tick, call_id))
     db.execute('''
         UPDATE selections SET state = 'closed', resolved_tick = ?
-        WHERE call_id = ? AND state = 'waiting'
+        WHERE holder_call_id = ? AND state = 'waiting'
     ''', (tick, call_id))
     return CallSession(call_id, call.line_id, call.opened_tick, tick)

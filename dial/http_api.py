@@ -15,7 +15,10 @@ from dial.activation import (
 )
 from dial.clock import advance_clock, initialize_clock, read_tick
 from dial.operations import initialize_digit_operations, submit_digit
-from dial.playout import initialize_playout, list_playback, read_playback
+from dial.handoff import handoff_selection, initialize_handoffs
+from dial.playout import (
+    initialize_playout, list_playback, playback_dict, read_playback,
+)
 from dial.sessions import initialize_sessions, open_call, read_call, read_selection_result
 from history.closeout import close_call
 from history.lookup import get_call_history
@@ -101,6 +104,7 @@ class TourService:
             'playback': self.playback,
             'close_call': self.close_call,
             'history_query': self.history_query,
+            'handoff_selection': self.handoff_selection,
         }
 
     @staticmethod
@@ -204,7 +208,16 @@ class TourService:
             else:
                 entry = read_playback(db, call_id, _selection_id(selection_id))
                 entries = [entry] if entry is not None else []
-            return {'playback': [asdict(entry) for entry in entries]}
+            return {'playback': [playback_dict(entry) for entry in entries]}
+
+    def handoff_selection(self, handoff_id, from_call_id, selection_id, to_call_id):
+        _identifier(handoff_id, 'handoff_id')
+        _identifier(from_call_id, 'from_call_id')
+        _identifier(to_call_id, 'to_call_id')
+        with self.transaction(self.phone) as db:
+            return handoff_selection(
+                db, handoff_id, from_call_id, _selection_id(selection_id), to_call_id,
+            )
 
     def close_call(self, call_id):
         _identifier(call_id, 'call_id')
@@ -227,7 +240,7 @@ def initialize_service(data_dir: str | Path, *, allow_drill: bool = False) -> To
         for initialize in (
             initialize_catalog, initialize_lines, initialize_sessions, initialize_playout,
             initialize_clock, initialize_digit_operations, initialize_close_receipts,
-            initialize_playback_log,
+            initialize_playback_log, initialize_handoffs,
         ):
             initialize(db)
     with service.transaction(service.editorial) as db:
